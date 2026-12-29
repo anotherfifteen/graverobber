@@ -15,8 +15,8 @@ struct FrameUniforms {
     var boxMin = SIMD4<Float>()                     // xyz, w: 1 when there is a map
     var boxSize = SIMD4<Float>(1, 1, 1, 0)
     var range = SIMD4<Float>(-80, -40, 1, 0)        // weakest, strongest, view width/height, has depth
-    var peak = SIMD4<Float>()                       // strongest place, w: 1 to draw it
     var guess = SIMD4<Float>()                      // likely transmitter, w: radius in m, 0 for none
+    var look = SIMD4<Float>(1, 1, 0, 0)             // heat 0-1, circle 0-1, pulse 0-1
 }
 
 /// Weak to strong, like a thermal camera. Brightness rises steadily, so it
@@ -129,7 +129,7 @@ using namespace metal;
 struct FrameUniforms {
     float4x4 cameraToWorld, worldToCamera;
     float4 viewToImage, viewToImageOffset, imageToView, imageToViewOffset;
-    float4 intrinsics, boxMin, boxSize, range, peak, guess;
+    float4 intrinsics, boxMin, boxSize, range, guess, look;
 };
 
 /* Weighted average of every reading, nearest first. The second channel says
@@ -198,7 +198,7 @@ fragment float4 screen_fragment(ScreenPoint in [[stage_in]],
     float gy = luma.sample(s, uv + float2(0, e.y)).r - luma.sample(s, uv - float2(0, e.y)).r;
     float edge = saturate(length(float2(gx, gy)) * 3);
     l = pow(l, 0.8);
-    float3 color = float3(0.75, 0.88, 0.85) * (l * 0.32 + edge * 0.35);
+    float3 color = float3(0.75, 0.88, 0.85) * (l * mix(0.75, 0.32, u.look.x) + edge * 0.2 * u.look.x);
 
     /* Without LiDAR, assume that everything is 2 m away. */
     float z = u.range.w > 0 ? smooth_depth(depth, uv) : 2;
@@ -211,24 +211,8 @@ fragment float4 screen_fragment(ScreenPoint in [[stage_in]],
             float2 v = field.sample(s, q).rg;
             float trust = v.y * (1 - smoothstep(5.0, 7.0, z));
             float f = (v.x - u.range.x) / (u.range.y - u.range.x);
-            float3 hot = heat(stops, f) * (0.45 + 0.6 * l) + edge * 0.18;
-            color = mix(color, hot, trust * 0.94);
-        }
-    }
-
-    /* A ring at the strongest place measured so far. */
-    if (u.peak.w > 0) {
-        float3 c = (u.worldToCamera * float4(u.peak.xyz, 1)).xyz;
-        if (c.z < -0.2) {
-            float2 i = float2(c.x / -c.z * u.intrinsics.x + u.intrinsics.z,
-                              c.y / c.z * u.intrinsics.y + u.intrinsics.w);
-            float2 d = in.uv - apply(u.imageToView, u.imageToViewOffset, i);
-            d.x *= u.range.z;
-            float r = length(d), px = fwidth(r);
-            float ring = 1 - smoothstep(px, px * 2.5, abs(r - 0.022));
-            float dark = 1 - smoothstep(px * 3, px * 5, abs(r - 0.022));
-            color = mix(color, float3(0), dark * 0.6);
-            color = mix(color, float3(1), ring);
+            float3 hot = heat(stops, f) * (0.45 + 0.6 * l) + edge * 0.08;
+            color = mix(color, hot, trust * 0.88 * u.look.x);
         }
     }
 
@@ -242,11 +226,18 @@ fragment float4 screen_fragment(ScreenPoint in [[stage_in]],
             d.x *= u.range.z;
             float size = u.guess.w / -c.z * u.intrinsics.x * length(u.imageToView.xy);
             float r = length(d), px = fwidth(r), away = abs(r - size);
-            color += 0.06 * (1 - smoothstep(size - px, size, r));
-            color = mix(color, float3(0), (1 - smoothstep(px * 5, px * 8, away)) * 0.5);
-            color = mix(color, float3(0.45, 1, 0.95), 1 - smoothstep(px * 2.5, px * 4, away));
-            float arm = min(max(abs(d.x) - 0.002, abs(d.y) - 0.014), max(abs(d.y) - 0.002, abs(d.x) - 0.014));
-            color = mix(color, float3(0.45, 1, 0.95), 1 - smoothstep(0, px, arm));
+            float3 mint = float3(0.36, 0.92, 0.78);
+            float line = 1 - smoothstep(px * 2, px * 3.5, away);
+            float glow = exp(-away * 38) * 0.35;
+            float fill = (1 - smoothstep(size - px, size, r)) * (0.05 + 0.10 * smoothstep(0, size, r));
+            /* A ripple that grows from the middle and fades at the edge. */
+            float wave = u.look.z * size;
+            float ripple = u.look.z > 0 ? exp(-abs(r - wave) * 90) * (1 - u.look.z) * 0.45 : 0;
+            float dot = 1 - smoothstep(0.0065, 0.0065 + px, r);
+            float halo = (1 - smoothstep(0.0095, 0.0095 + px, r)) * (1 - dot);
+            color *= 1 - (glow + halo * 0.6) * 0.5 * u.look.y;
+            color = mix(color, mint, saturate(line * 0.95 + glow + fill + ripple) * u.look.y);
+            color = mix(color, float3(1), max(dot, halo * 0.35) * u.look.y);
         }
     }
     return float4(color, 1);

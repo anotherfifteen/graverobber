@@ -3,17 +3,13 @@ import SwiftUI
 
 @MainActor
 final class HuntModel: NSObject, ObservableObject {
-    @Published var dbm: Double?
-    @Published var status = "Connecting to the board"
-    @Published var recording = true
-    @Published var cellCount = 0
-    @Published var range: ClosedRange<Double> = -80 ... -40
-    @Published var strongest: Double?
-    @Published var strongestDistance: Float?
-    /// The likely position, once the circle is small enough to be useful.
-    @Published private(set) var estimate: FoxEstimate?
-    @Published private(set) var direction = ""
+    @Published private(set) var state = FindState()
+    @Published var recording = true { didSet { refresh() } }
+    @Published private(set) var cellCount = 0
+    @Published private(set) var range: ClosedRange<Double> = -80 ... -40
 
+    /// The likely position, once the circle is small enough to be useful.
+    private(set) var estimate: FoxEstimate?
     let link = BoardLink()
     let session = ARSession()
     private(set) var peak: SIMD3<Float>?
@@ -21,8 +17,14 @@ final class HuntModel: NSObject, ObservableObject {
     private var poses = PoseHistory()
     private var filter = OutlierFilter()
     private let trail = TrailLog()
-    private var tracking = "Starting the camera"
-    private var linkStatus: String? = "Connecting to the board"
+    private typealias Notice = (title: String, detail: String)
+    private var tracking: Notice? = ("Starting", "Getting the camera ready.")
+    private var linkProblem: Notice? = ("Connecting", "Looking for the board.")
+    private var dbm: Double?
+    private var camera = matrix_identity_float4x4
+    /// Keeps counting past 360 so that the arrow takes the short way round.
+    private var turn = 0.0
+    private var lastRefresh: TimeInterval = 0
 
     private var mapChanged = false
     private var unsolved = false
@@ -42,7 +44,7 @@ final class HuntModel: NSObject, ObservableObject {
         guard !started else { return }
         started = true
         guard ARWorldTrackingConfiguration.isSupported else {
-            fail("This device does not support AR")
+            fail("Not supported", "This device cannot run AR.")
             return
         }
         session.delegate = self
@@ -79,9 +81,8 @@ final class HuntModel: NSObject, ObservableObject {
         unsolved = false
         estimate = nil
         cellCount = 0
-        strongest = nil
-        strongestDistance = nil
         range = map.range
+        refresh()
     }
 
     func exportCSV() -> URL? {
@@ -103,24 +104,50 @@ final class HuntModel: NSObject, ObservableObject {
     private func boardStatus(_ r: Reading?) {
         if let r {
             if !r.fox_set {
-                linkStatus = "No fox chosen. Open 192.168.77.1 in Safari"
+                linkProblem = ("Choose a router", "Open 192.168.77.1 in Safari to set it.")
             } else if !r.locked {
-                linkStatus = "Searching for the fox"
+                linkProblem = ("Searching", "Listening for your router.")
             } else if (r.age_ms ?? .max) > 1500 {
-                linkStatus = "Fox not heard for a moment"
+                linkProblem = ("Signal lost", "Your router has not been heard for a moment.")
             } else {
-                linkStatus = nil
+                linkProblem = nil
             }
         } else {
-            linkStatus = "Board not found. Check the cable, and allow Local Network for graverobber in Settings"
+            linkProblem = ("Board not found", "Check the cable, and allow Local Network for graverobber in Settings.")
         }
-        if linkStatus != nil { dbm = nil }
-        refreshStatus()
+        if linkProblem != nil { dbm = nil }
     }
 
-    private func refreshStatus() {
-        let s = linkStatus ?? (tracking.isEmpty ? (recording ? "Mapping" : "Paused") : tracking)
-        if s != status { status = s }
+    /// Rebuilds what the screen shows.
+    private func refresh() {
+        var next = FindState()
+        next.dbm = dbm
+        next.paused = !recording
+        if let p = linkProblem ?? tracking {
+            next.stage = .problem(title: p.title, detail: p.detail)
+        } else if let e = estimate {
+            let to = e.center - SIMD3(camera.columns.3.x, camera.columns.3.y, camera.columns.3.z)
+            let meters = Double(simd_length(to)), radius = Double(e.radius)
+            /* A little slack, so the screen does not flicker at the edge. */
+            var inside = radius
+            if case .nearby = state.stage { inside += 0.4 }
+            if meters < inside {
+                next.stage = .nearby(radius: radius)
+            } else {
+                next.stage = .found(meters: meters, degrees: heading(to), radius: radius)
+            }
+        }
+        if next != state { state = next }
+    }
+
+    /// Degrees to turn: positive when the target is to the right, from above.
+    private func heading(_ to: SIMD3<Float>) -> Double {
+        /* Looking down at the floor, "forward" is the top of the phone. */
+        var ahead = -SIMD3(camera.columns.2.x, 0, camera.columns.2.z)
+        if simd_length(ahead) < 0.35 { ahead = -SIMD3(camera.columns.0.x, 0, camera.columns.0.z) }
+        let raw = Double(atan2(ahead.x * to.z - ahead.z * to.x, ahead.x * to.x + ahead.z * to.z)) * 180 / .pi
+        turn += remainder(raw - turn, 360)
+        return turn
     }
 
     private func add(_ r: Reading, at time: TimeInterval) {
@@ -128,43 +155,42 @@ final class HuntModel: NSObject, ObservableObject {
         dbm = level
         let ok = filter.accept(level)
         let place = poses.position(at: time)
-        trail.add(time: time, place: place, reading: r, accepted: ok, status: tracking)
-        guard ok, recording, tracking.isEmpty, let p = place else { return }
+        trail.add(time: time, place: place, reading: r, accepted: ok, status: tracking?.title ?? "")
+        guard ok, recording, tracking == nil, let p = place else { return }
         _ = map.add(level, at: p)
         mapChanged = true
         unsolved = true
         cellCount = map.cells.count
         let newRange = map.steadyRange()
         if newRange != range { range = newRange }
-        if let best = map.strongest {
-            strongest = best.dbm
-            peak = SignalMap.center(of: best.cell)
-        }
+        peak = map.strongest.map { SignalMap.center(of: $0.cell) }
     }
 
-    fileprivate func frame(_ camera: simd_float4x4, _ time: TimeInterval, _ state: ARCamera.TrackingState) {
+    fileprivate func frame(_ camera: simd_float4x4, _ time: TimeInterval, _ tracked: ARCamera.TrackingState) {
         let position = SIMD3(camera.columns.3.x, camera.columns.3.y, camera.columns.3.z)
-        switch state {
-        case .normal: tracking = ""
-        case .notAvailable: tracking = "Tracking lost"
+        self.camera = camera
+        switch tracked {
+        case .normal: tracking = nil
+        case .notAvailable: tracking = ("Tracking lost", "Hold the phone up and look around.")
         case .limited(let why):
             switch why {
-            case .initializing: tracking = "Move the phone slowly to start"
-            case .excessiveMotion: tracking = "Moving too fast"
-            case .insufficientFeatures: tracking = "Too dark or too plain to track"
-            case .relocalizing: tracking = "Finding its place again"
-            @unknown default: tracking = "Tracking limited"
+            case .initializing: tracking = ("Starting", "Move the phone slowly.")
+            case .excessiveMotion: tracking = ("Slow down", "The phone is moving too fast.")
+            case .insufficientFeatures: tracking = ("Hard to see", "Try more light, or point at something with detail.")
+            case .relocalizing: tracking = ("One moment", "Finding its place again.")
+            @unknown default: tracking = ("Tracking limited", "Move the phone slowly.")
             }
         }
-        if tracking.isEmpty { poses.add(position, at: time) } else { poses.clear() }
+        if tracking == nil { poses.add(position, at: time) } else { poses.clear() }
 
+        if time - lastRefresh > 0.1 {
+            lastRefresh = time
+            refresh()
+        }
         guard time - lastUpkeep > 0.2 else { return }
         lastUpkeep = time
-        refreshStatus()
-        if let peak { strongestDistance = simd_distance(peak, position) }
         trail.flush()
         locate(at: time)
-        if let estimate { direction = Self.describe(estimate, from: camera) }
     }
 
     /// Works out the circle about once a second, off the main thread.
@@ -181,26 +207,10 @@ final class HuntModel: NSObject, ObservableObject {
         }
     }
 
-    private static func describe(_ e: FoxEstimate, from camera: simd_float4x4) -> String {
-        let position = SIMD3(camera.columns.3.x, camera.columns.3.y, camera.columns.3.z)
-        let to = e.center - position, distance = simd_length(to)
-        if distance < e.radius { return "You are inside the circle" }
-        let ahead = -SIMD3(camera.columns.2.x, 0, camera.columns.2.z), flat = SIMD3(to.x, 0, to.z)
-        /* Positive when the target is to the right, seen from above. */
-        let turn = atan2(ahead.x * flat.z - ahead.z * flat.x, simd_dot(ahead, flat)) * 180 / .pi
-        let side: String
-        switch abs(turn) {
-        case ..<30: side = "ahead"
-        case ..<135: side = turn > 0 ? "to the right" : "to the left"
-        default: side = "behind you"
-        }
-        return String(format: "About %.0f m %@", distance, side)
-    }
-
-    func fail(_ message: String) {
-        tracking = message
+    func fail(_ title: String, _ detail: String) {
+        tracking = (title, detail)
         poses.clear()
-        refreshStatus()
+        refresh()
     }
 }
 
@@ -213,7 +223,7 @@ extension HuntModel: ARSessionDelegate {
 
     nonisolated func session(_ session: ARSession, didFailWithError error: Error) {
         let denied = (error as? ARError)?.code == .cameraUnauthorized
-        let text = denied ? "Allow the camera for graverobber in Settings" : error.localizedDescription
-        MainActor.assumeIsolated { self.fail(text) }
+        let text = denied ? "Allow it for graverobber in Settings." : error.localizedDescription
+        MainActor.assumeIsolated { self.fail(denied ? "Camera is off" : "Camera stopped", text) }
     }
 }

@@ -75,8 +75,8 @@ works, but the app must be reinstalled every 7 days).
 
 Hold the board against the phone and walk slowly. The camera view turns dark,
 and heat spreads over the walls and furniture near the places you have been:
-purple is weak, pale yellow is strong. The ring marks the strongest place you
-have *been*, not the position of the transmitter.
+purple is weak, pale yellow is strong. The menu can turn the
+heat off or show its color scale.
 
 **The heat is an estimate.** Signal strength is only measured where the phone
 is. The app takes the median in each 25 cm cube, about two wavelengths, and
@@ -87,7 +87,7 @@ physics.
 
 LiDAR gives the distance to each surface, so the heat is painted in the right
 place. It does not measure the signal, and it fades out beyond about 5 m.
-The blue circle shows where the transmitter probably is, and shrinks as you
+The green circle shows where the transmitter probably is, and shrinks as you
 cover more of the room. It is worked out from signal strength alone, and
 appears once its radius is 4 m or less. It is sized to hold the transmitter
 about 80% of the time. That has been checked in simulation only
@@ -120,6 +120,20 @@ A new reading has a new `seq`. Readings are averaged as power over 100 ms.
 
 `POST /fox` with the network name as the body chooses the fox. It is saved on
 the board.
+
+## Before any release
+
+The development build looks for one router that the developer owns. A public
+version must not be able to find other people's devices, so it needs:
+
+- **Pairing first.** Only devices that have been authenticated can be found.
+- **Approval on both sides**, such as a button press on the tag being added.
+- **Tags with changing codes** that only the paired app can recognize.
+- **Routers only after joining** them once with their password. The board
+  transmits while it does that.
+- **No phones or wearables.** Pairing proves that someone held the device for a
+  minute, not that its owner agreed to be found.
+- Radio approval and a check of the law in every country where it is sold.
 
 ## Limits
 

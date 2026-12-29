@@ -62,8 +62,8 @@ u.imageToView = [0, 1, -1 / crop, 0]
 u.imageToViewOffset = [(0.5 + crop / 2) / crop, 0, 0, 0]
 u.intrinsics = [fx, fy, 0.5, 0.5]
 u.range = [-55, -30, aspect, 0]
-u.peak = SIMD4(-0.9, 1.9, -2.0, 1)
-u.guess = SIMD4(0.4, 1.3, -2.4, 0.9)
+u.guess = SIMD4(0.2, 1.4, -2.4, 0.9)
+u.look = [1, 1, 0.45, 0]
 
 let td = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: W, height: H, mipmapped: false)
 td.usage = .renderTarget

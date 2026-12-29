@@ -29,10 +29,17 @@ for v in [-60.0, -61, -90] { _ = m.add(v, at: [0.1, 0.1, 0.1]) }
 _ = m.add(-30, at: [2, 0, 0])
 check(m.level(SignalMap.cell(at: [0.1, 0.1, 0.1])) == -61, "median")
 check(m.strongest?.dbm == -61, "one reading cannot be the strongest")
-check(m.range == -65 ... -30, "range \(m.range)")
+check(m.range.contains(-61) && m.range.upperBound <= -50, "one reading does not stretch the scale: \(m.range)")
 var flat = SignalMap()
 _ = flat.add(-62, at: .zero)
 check(flat.range.upperBound - flat.range.lowerBound >= 20 && flat.range.contains(-62), "flat range")
+var w = SignalMap()
+_ = w.add(-50, at: .zero)
+let first = w.steadyRange()
+for _ in 0..<3 { _ = w.add(-90, at: [1, 0, 0]) }
+let wider = w.steadyRange()
+check(wider.lowerBound < first.lowerBound && wider.upperBound == first.upperBound, "scale only widens")
+check(w.points.count == 1, "cubes with few readings wait")
 check(m.csv.split(separator: "\n").count == 3, "csv rows")
 
 let json = #"{"v":1,"fox_set":true,"locked":true,"channel":11,"seq":4,"mean_dbm":-63.5,"peak_dbm":-63,"frames":2,"age_ms":277}"#

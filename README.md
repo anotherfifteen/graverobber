@@ -89,6 +89,10 @@ LiDAR gives the distance to each surface, so the heat is painted in the right
 place. It does not measure the signal, and it fades out beyond about 5 m.
 Export saves the measured cubes, not the estimate, as CSV.
 
+The color scale only widens during a scan, so a color keeps about the same
+meaning. Clear resets it. The app also keeps a log of every reading of the
+current run (`graverobber-trail.csv`) on the phone, for finding faults.
+
 Test the logic on a Mac, from `app/`:
 
 ```sh

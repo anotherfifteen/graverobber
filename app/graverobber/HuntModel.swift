@@ -17,6 +17,7 @@ final class HuntModel: NSObject, ObservableObject {
     private var map = SignalMap()
     private var poses = PoseHistory()
     private var filter = OutlierFilter()
+    private let trail = TrailLog()
     private var tracking = "Starting the camera"
     private var linkStatus: String? = "Connecting to the board"
 
@@ -115,12 +116,14 @@ final class HuntModel: NSObject, ObservableObject {
     private func add(_ r: Reading, at time: TimeInterval) {
         guard let level = r.mean_dbm else { return }
         dbm = level
-        guard filter.accept(level), recording, tracking.isEmpty,
-              let p = poses.position(at: time) else { return }
+        let ok = filter.accept(level)
+        let place = poses.position(at: time)
+        trail.add(time: time, place: place, reading: r, accepted: ok, status: tracking)
+        guard ok, recording, tracking.isEmpty, let p = place else { return }
         _ = map.add(level, at: p)
         mapChanged = true
         cellCount = map.cells.count
-        let newRange = map.range
+        let newRange = map.steadyRange()
         if newRange != range { range = newRange }
         if let best = map.strongest {
             strongest = best.dbm
@@ -147,6 +150,7 @@ final class HuntModel: NSObject, ObservableObject {
         lastUpkeep = time
         refreshStatus()
         if let peak { strongestDistance = simd_distance(peak, position) }
+        trail.flush()
     }
 
     func fail(_ message: String) {

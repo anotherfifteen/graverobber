@@ -82,6 +82,7 @@ struct SignalMap {
     static let size: Float = 0.25
     private static let keep = 25
     private(set) var cells: [Cell: [Double]] = [:]
+    private var shown: ClosedRange<Double>?
 
     static func cell(at p: SIMD3<Float>) -> Cell {
         Cell(x: Int32((p.x / size).rounded(.down)),
@@ -100,7 +101,10 @@ struct SignalMap {
         return c
     }
 
-    mutating func clear() { cells.removeAll() }
+    mutating func clear() {
+        cells.removeAll()
+        shown = nil
+    }
 
     func level(_ c: Cell) -> Double? { cells[c].map(median) }
 
@@ -111,11 +115,27 @@ struct SignalMap {
             .max { $0.dbm < $1.dbm }
     }
 
+    /// Color scale limits that only ever widen, so that one color keeps
+    /// meaning about the same level during a scan.
+    mutating func steadyRange() -> ClosedRange<Double> {
+        let now = range
+        guard let old = shown else {
+            if !cells.isEmpty { shown = now }
+            return now
+        }
+        let wide = min(old.lowerBound, now.lowerBound) ... max(old.upperBound, now.upperBound)
+        shown = wide
+        return wide
+    }
+
     /// Color scale limits in 5 dB steps, never narrower than 20 dB so that
     /// noise does not look like structure.
     var range: ClosedRange<Double> {
         let levels = cells.values.map(median)
-        guard let lo = levels.min(), let hi = levels.max() else { return -80 ... -40 }
+        /* Skip cubes with a single reading, unless there is nothing else. */
+        let firm = cells.values.filter { $0.count >= 3 }.map(median)
+        let use = firm.isEmpty ? levels : firm
+        guard let lo = use.min(), let hi = use.max() else { return -80 ... -40 }
         var top = (hi / 5).rounded(.up) * 5
         var bottom = (lo / 5).rounded(.down) * 5
         if top - bottom < 20 {
@@ -126,9 +146,12 @@ struct SignalMap {
         return bottom ... top
     }
 
-    /// Center and level of every cube, for the heat view.
+    /// Center and level of every cube, for the heat view. Cubes with fewer
+    /// than three readings wait until there is something firmer to show.
     var points: [SIMD4<Float>] {
-        cells.map { SIMD4(Self.center(of: $0.key), Float(median($0.value))) }
+        let firm = cells.filter { $0.value.count >= 3 }
+        return (firm.isEmpty ? cells : firm)
+            .map { SIMD4(Self.center(of: $0.key), Float(median($0.value))) }
     }
 
     var csv: String {

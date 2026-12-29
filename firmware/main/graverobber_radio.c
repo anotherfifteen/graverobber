@@ -2,7 +2,10 @@
  *
  * The Wi-Fi radio is used as a receiver only: the scan is passive and the
  * board never joins a network. Only the transmitter address of each frame is
- * compared; nothing else in the frame is read, kept or sent on. */
+ * compared; nothing else in the frame is read, kept or sent on.
+ *
+ * Only beacons are measured. An access point sends them at a steady power and
+ * rate, while the power of its data frames can change with the client. */
 #include "graverobber_radio.h"
 #include "graverobber_window.h"
 
@@ -20,6 +23,7 @@ static const char *TAG = "gr_radio";
 #define LOST_AFTER_US   (5 * 1000 * 1000)
 #define TX_ADDR_OFFSET  10      /* second address field of the 802.11 header */
 #define TX_ADDR_END     16
+#define BEACON          0x80    /* first byte of a beacon frame */
 
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static uint32_t s_hist[129];    /* frames seen at -128..0 dBm in this window */
@@ -31,7 +35,7 @@ static gr_reading_t s_latest;
 static void on_frame(void *buf, wifi_promiscuous_pkt_type_t type)
 {
     const wifi_promiscuous_pkt_t *p = buf;
-    if ((type != WIFI_PKT_MGMT && type != WIFI_PKT_DATA) || p->rx_ctrl.sig_len < TX_ADDR_END) {
+    if (type != WIFI_PKT_MGMT || p->rx_ctrl.sig_len < TX_ADDR_END || p->payload[0] != BEACON) {
         return;
     }
     if (memcmp(p->payload + TX_ADDR_OFFSET, s_fox, sizeof(s_fox)) != 0) {
@@ -202,7 +206,7 @@ esp_err_t gr_radio_start(void)
     ESP_RETURN_ON_ERROR(esp_wifi_set_ps(WIFI_PS_NONE), TAG, "power save off");
 
     const wifi_promiscuous_filter_t filter = {
-        .filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT | WIFI_PROMIS_FILTER_MASK_DATA,
+        .filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT,
     };
     ESP_RETURN_ON_ERROR(esp_wifi_set_promiscuous_filter(&filter), TAG, "filter");
     ESP_RETURN_ON_ERROR(esp_wifi_set_promiscuous_rx_cb(on_frame), TAG, "callback");

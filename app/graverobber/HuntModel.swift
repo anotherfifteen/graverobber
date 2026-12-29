@@ -10,6 +10,9 @@ final class HuntModel: NSObject, ObservableObject {
     @Published var range: ClosedRange<Double> = -80 ... -40
     @Published var strongest: Double?
     @Published var strongestDistance: Float?
+    /// The likely position, once the circle is small enough to be useful.
+    @Published private(set) var estimate: FoxEstimate?
+    @Published private(set) var direction = ""
 
     let link = BoardLink()
     let session = ARSession()
@@ -22,6 +25,9 @@ final class HuntModel: NSObject, ObservableObject {
     private var linkStatus: String? = "Connecting to the board"
 
     private var mapChanged = false
+    private var unsolved = false
+    private var solving: Task<Void, Never>?
+    private var lastSolve: TimeInterval = 0
     private var lastHandover: TimeInterval = 0
     private var started = false
     private var lastUpkeep: TimeInterval = 0
@@ -68,6 +74,10 @@ final class HuntModel: NSObject, ObservableObject {
         mapChanged = true
         lastHandover = 0
         peak = nil
+        solving?.cancel()
+        solving = nil
+        unsolved = false
+        estimate = nil
         cellCount = 0
         strongest = nil
         strongestDistance = nil
@@ -122,6 +132,7 @@ final class HuntModel: NSObject, ObservableObject {
         guard ok, recording, tracking.isEmpty, let p = place else { return }
         _ = map.add(level, at: p)
         mapChanged = true
+        unsolved = true
         cellCount = map.cells.count
         let newRange = map.steadyRange()
         if newRange != range { range = newRange }
@@ -131,7 +142,8 @@ final class HuntModel: NSObject, ObservableObject {
         }
     }
 
-    fileprivate func frame(_ position: SIMD3<Float>, _ time: TimeInterval, _ state: ARCamera.TrackingState) {
+    fileprivate func frame(_ camera: simd_float4x4, _ time: TimeInterval, _ state: ARCamera.TrackingState) {
+        let position = SIMD3(camera.columns.3.x, camera.columns.3.y, camera.columns.3.z)
         switch state {
         case .normal: tracking = ""
         case .notAvailable: tracking = "Tracking lost"
@@ -151,6 +163,38 @@ final class HuntModel: NSObject, ObservableObject {
         refreshStatus()
         if let peak { strongestDistance = simd_distance(peak, position) }
         trail.flush()
+        locate(at: time)
+        if let estimate { direction = Self.describe(estimate, from: camera) }
+    }
+
+    /// Works out the circle about once a second, off the main thread.
+    private func locate(at time: TimeInterval) {
+        guard unsolved, solving == nil, time - lastSolve > 1 else { return }
+        unsolved = false
+        lastSolve = time
+        let points = map.points
+        solving = Task { [weak self] in
+            let found = await Task.detached(priority: .utility) { FoxLocator.locate(points) }.value
+            guard let self, !Task.isCancelled else { return }
+            self.solving = nil
+            self.estimate = found.flatMap { $0.radius <= 4 ? $0 : nil }
+        }
+    }
+
+    private static func describe(_ e: FoxEstimate, from camera: simd_float4x4) -> String {
+        let position = SIMD3(camera.columns.3.x, camera.columns.3.y, camera.columns.3.z)
+        let to = e.center - position, distance = simd_length(to)
+        if distance < e.radius { return "You are inside the circle" }
+        let ahead = -SIMD3(camera.columns.2.x, 0, camera.columns.2.z), flat = SIMD3(to.x, 0, to.z)
+        /* Positive when the target is to the right, seen from above. */
+        let turn = atan2(ahead.x * flat.z - ahead.z * flat.x, simd_dot(ahead, flat)) * 180 / .pi
+        let side: String
+        switch abs(turn) {
+        case ..<30: side = "ahead"
+        case ..<135: side = turn > 0 ? "to the right" : "to the left"
+        default: side = "behind you"
+        }
+        return String(format: "About %.0f m %@", distance, side)
     }
 
     func fail(_ message: String) {
@@ -163,8 +207,7 @@ final class HuntModel: NSObject, ObservableObject {
 extension HuntModel: ARSessionDelegate {
     /* With no delegate queue set, ARSession calls this on the main queue. */
     nonisolated func session(_ session: ARSession, didUpdate frame: ARFrame) {
-        let m = frame.camera.transform.columns.3
-        let p = SIMD3<Float>(m.x, m.y, m.z), t = frame.timestamp, s = frame.camera.trackingState
+        let p = frame.camera.transform, t = frame.timestamp, s = frame.camera.trackingState
         MainActor.assumeIsolated { self.frame(p, t, s) }
     }
 

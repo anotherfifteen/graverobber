@@ -16,6 +16,7 @@ struct FrameUniforms {
     var boxSize = SIMD4<Float>(1, 1, 1, 0)
     var range = SIMD4<Float>(-80, -40, 1, 0)        // weakest, strongest, view width/height, has depth
     var peak = SIMD4<Float>()                       // strongest place, w: 1 to draw it
+    var guess = SIMD4<Float>()                      // likely transmitter, w: radius in m, 0 for none
 }
 
 /// Weak to strong, like a thermal camera. Brightness rises steadily, so it
@@ -128,7 +129,7 @@ using namespace metal;
 struct FrameUniforms {
     float4x4 cameraToWorld, worldToCamera;
     float4 viewToImage, viewToImageOffset, imageToView, imageToViewOffset;
-    float4 intrinsics, boxMin, boxSize, range, peak;
+    float4 intrinsics, boxMin, boxSize, range, peak, guess;
 };
 
 /* Weighted average of every reading, nearest first. The second channel says
@@ -228,6 +229,24 @@ fragment float4 screen_fragment(ScreenPoint in [[stage_in]],
             float dark = 1 - smoothstep(px * 3, px * 5, abs(r - 0.022));
             color = mix(color, float3(0), dark * 0.6);
             color = mix(color, float3(1), ring);
+        }
+    }
+
+    /* The circle that probably holds the transmitter. */
+    if (u.guess.w > 0) {
+        float3 c = (u.worldToCamera * float4(u.guess.xyz, 1)).xyz;
+        if (c.z < -0.3) {
+            float2 i = float2(c.x / -c.z * u.intrinsics.x + u.intrinsics.z,
+                              c.y / c.z * u.intrinsics.y + u.intrinsics.w);
+            float2 d = in.uv - apply(u.imageToView, u.imageToViewOffset, i);
+            d.x *= u.range.z;
+            float size = u.guess.w / -c.z * u.intrinsics.x * length(u.imageToView.xy);
+            float r = length(d), px = fwidth(r), away = abs(r - size);
+            color += 0.06 * (1 - smoothstep(size - px, size, r));
+            color = mix(color, float3(0), (1 - smoothstep(px * 5, px * 8, away)) * 0.5);
+            color = mix(color, float3(0.45, 1, 0.95), 1 - smoothstep(px * 2.5, px * 4, away));
+            float arm = min(max(abs(d.x) - 0.002, abs(d.y) - 0.014), max(abs(d.y) - 0.002, abs(d.x) - 0.014));
+            color = mix(color, float3(0.45, 1, 0.95), 1 - smoothstep(0, px, arm));
         }
     }
     return float4(color, 1);

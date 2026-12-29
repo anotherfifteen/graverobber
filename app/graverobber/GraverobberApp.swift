@@ -55,6 +55,12 @@ struct HuntView: View {
                 }
             }
             Text(model.status).font(.subheadline)
+            if let e = model.estimate {
+                Text("\(model.direction). Likely within \(e.radius, specifier: "%.1f") m of the cross.")
+                    .font(.subheadline)
+            } else if model.cellCount > 0 {
+                Text("Walk around the room to narrow it down.").font(.subheadline).foregroundStyle(.secondary)
+            }
             LinearGradient(colors: Self.legend, startPoint: .leading, endPoint: .trailing)
                 .frame(height: 8).clipShape(Capsule())
             HStack {

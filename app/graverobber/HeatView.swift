@@ -66,7 +66,11 @@ final class HeatDrawer: NSObject, MTKViewDelegate {
         u.intrinsics = SIMD4(k[0][0] / w, k[1][1] / h, k[2][0] / w, k[2][1] / h)
         u.range = SIMD4(Float(model.range.lowerBound), Float(model.range.upperBound),
                         Float(view.drawableSize.width / view.drawableSize.height), 0)
-        if let p = model.peak { u.peak = SIMD4(p, 1) }
+        if let e = model.estimate {
+            u.guess = SIMD4(e.center, e.radius)
+        } else if let p = model.peak {
+            u.peak = SIMD4(p, 1)
+        }
 
         pipeline.encode(into: commands, pass: pass, luma: lumaTexture,
                         depth: depth.flatMap(CVMetalTextureGetTexture), uniforms: u)

@@ -1,0 +1,102 @@
+# graverobber
+
+See radio signals through an iPhone. An ESP32-S3 measures the strength of a
+2.4 GHz transmitter, and the phone will paint those readings onto the room as
+a 3D heatmap in AR.
+
+It follows on from the receiver described in the *ESP32-S3 Fox Hunting Report*
+in this repository.
+
+## Status
+
+| Stage | What it proves | State |
+| --- | --- | --- |
+| 1. USB link | The phone reads live signal strength over a USB-C cable | Firmware builds. Not yet run on a board or a phone |
+| 2. AR app | Readings are placed at the phone's position in the room | Not started |
+| 3. Better antenna | Direction, not just strength | Later |
+
+## Why a cable
+
+The phone's own Wi-Fi and Bluetooth use the same 2.4 GHz band and would sit
+right beside the receiver. With a cable, both can be switched off. The board
+appears to the phone as a USB Ethernet adapter (CDC-NCM) at `192.168.77.1`. It
+offers no gateway or DNS server, so the phone should keep using mobile data.
+
+## Hardware
+
+- ESP32-S3 board marked N16R8 (16 MB flash) with a **native USB** port
+- USB-C data cable
+- iPhone with USB-C (target: iPhone 16 Pro Max, iOS 27.2.1)
+- The fox: a 2.4 GHz access point that you own
+
+The board's printed antenna is used for now. In the report, a fingertip on it
+lowered the level by about 21 dB, which suggests that it is the active antenna
+and the coaxial connector is not. That was a single uncontrolled test.
+
+## Flash it
+
+This replaces the firmware on the board, including ESP-SDR.
+
+```sh
+python3 -m venv venv
+venv/bin/pip install esptool
+venv/bin/esptool --chip esp32s3 write-flash 0x0 graverobber-firmware.bin
+```
+
+Use the port marked UART or COM. Once this firmware is running, the native port
+is a network adapter and cannot be used for flashing unless you hold BOOT, tap
+RST and release BOOT.
+
+## Test stage 1
+
+1. Connect the board's **native USB** port to the iPhone.
+2. Turn off Wi-Fi and Bluetooth in the Settings app. The Control Center buttons
+   only disconnect; they do not switch the radios off.
+3. Open `http://192.168.77.1` in Safari.
+4. Enter the name of your 2.4 GHz network and tap Set.
+5. Walk around. The number should rise towards the access point.
+
+| What you see | Meaning |
+| --- | --- |
+| No page | Wrong port, charge-only cable, or iOS did not accept the adapter. Look for "Ethernet" in Settings |
+| "Searching for the fox" for more than 10 s | The network is 5 GHz only, hidden, or out of range |
+| "Nothing heard for a moment" now and then | Normal. An idle access point sends only about 10 beacons a second |
+
+## Interface
+
+`GET /rssi`
+
+```json
+{"v":1,"fox_set":true,"locked":true,"channel":6,"seq":412,"mean_dbm":-54.3,"peak_dbm":-52,"frames":3,"age_ms":38}
+```
+
+A new reading has a new `seq`. Readings are averaged as power over 100 ms.
+`age_ms` says how old the reading is; ignore old ones when mapping.
+
+`POST /fox` with the network name as the body chooses the fox. It is saved on
+the board.
+
+## Limits
+
+- Levels are the chip's own RSSI estimate. They are good for comparing places,
+  not for absolute power.
+- Indoors, reflections move the level by several dB over a few centimeters.
+- It measures one access point at a time, not every signal in the band.
+
+## Receive-only and private by design
+
+The scan is passive and the board never joins a network. It compares each
+frame's transmitter address with the fox's and keeps only the signal strength.
+It does not store or forward frame contents or other devices' addresses. Check
+the law on radio reception where you live.
+
+## Build it yourself
+
+Needs ESP-IDF 5.4 or 5.5 (built with 5.5).
+
+```sh
+cd firmware
+idf.py build
+cd test
+cc -Wall -Werror -I../main test_window.c ../main/graverobber_window.c -lm -o test_window && ./test_window
+```

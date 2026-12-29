@@ -1,0 +1,7 @@
+dependencies:
+  idf: ">=5.4,<6.0"
+  # Pinned to the exact commit this firmware was built against.
+  espressif/esp_tinyusb:
+    git: https://github.com/espressif/esp-usb.git
+    path: device/esp_tinyusb
+    version: "0a9b6faa043c1112df9ae6ef72c7234c3ff9f932"

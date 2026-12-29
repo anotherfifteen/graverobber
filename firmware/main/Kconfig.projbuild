@@ -1,0 +1,11 @@
+menu "graverobber"
+
+config GRAVEROBBER_WINDOW_MS
+    int "Averaging window in milliseconds"
+    range 20 1000
+    default 100
+    help
+        An idle access point sends about 10 beacons a second, so windows
+        shorter than 100 ms are often empty unless the fox carries traffic.
+
+endmenu

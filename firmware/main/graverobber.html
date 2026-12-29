@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>graverobber</title>
+<style>
+body{margin:0;padding:24px 20px;background:#101512;color:#e6ece6;font:17px/1.4 -apple-system,system-ui,sans-serif}
+h1{font-size:17px;font-weight:600;margin:0 0 24px}
+#v{font-size:88px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+#u{color:#a9b5ab}
+#s{margin:12px 0 20px;min-height:3em}
+canvas{width:100%;height:220px;display:block}
+.old{opacity:.35}
+form{margin-top:28px}label{display:block;margin-bottom:6px;color:#a9b5ab}
+input,button{font:inherit;padding:10px 12px;border-radius:8px;border:1px solid #4a584d;background:#1a211c;color:inherit}
+input{width:58%;box-sizing:border-box}button{background:#8fe388;color:#101512;border-color:#8fe388;font-weight:600}
+</style>
+</head>
+<body>
+<h1>graverobber</h1>
+<div id="v">--</div><div id="u">dBm, higher (closer to 0) is stronger</div>
+<div id="s">Connecting</div>
+<canvas id="c"></canvas>
+<form id="f"><label for="n">Fox: name of a 2.4 GHz network you own</label>
+<input id="n" maxlength="32" autocapitalize="off" autocorrect="off" spellcheck="false" required> <button>Set</button></form>
+<script>
+const $=i=>document.getElementById(i),N=150,LO=-95,HI=-15,h=[];let last=0,fails=0;
+function draw(){
+  const c=$('c'),d=devicePixelRatio||1,W=c.clientWidth,H=c.clientHeight;
+  c.width=W*d;c.height=H*d;const g=c.getContext('2d');g.scale(d,d);
+  const y=v=>H-(Math.min(HI,Math.max(LO,v))-LO)/(HI-LO)*H;
+  g.font='12px system-ui';g.strokeStyle='#2c372f';g.fillStyle='#a9b5ab';
+  for(let v=-80;v<=-20;v+=20){g.beginPath();g.moveTo(34,y(v));g.lineTo(W,y(v));g.stroke();g.fillText(v,0,y(v)+4)}
+  g.strokeStyle='#8fe388';g.lineWidth=2;g.beginPath();
+  h.forEach((v,i)=>{const x=34+i/(N-1)*(W-34);i?g.lineTo(x,y(v)):g.moveTo(x,y(v))});g.stroke();
+}
+async function tick(){
+  try{
+    const r=await(await fetch('/rssi',{cache:'no-store',signal:AbortSignal.timeout(1500)})).json();
+    fails=0;
+    const old=r.mean_dbm===null||r.age_ms>1000;
+    $('v').textContent=r.mean_dbm===null?'--':r.mean_dbm.toFixed(0);
+    $('v').className=old?'old':'';
+    $('s').textContent=!r.fox_set?'USB link works. Choose a fox below.'
+      :!r.locked?'USB link works. Searching for the fox.'
+      :old?'Channel '+r.channel+'. Nothing heard for a moment.'
+      :'Channel '+r.channel+', '+r.frames+' frames, peak '+r.peak_dbm+' dBm';
+    if(r.seq!==last&&r.mean_dbm!==null){last=r.seq;h.push(r.mean_dbm);if(h.length>N)h.shift();draw()}
+  }catch(e){if(++fails>2){$('s').textContent='Lost the board. Check the cable.';$('v').className='old'}}
+  setTimeout(tick,100);
+}
+$('f').onsubmit=async e=>{
+  e.preventDefault();
+  try{
+    const r=await fetch('/fox',{method:'POST',body:$('n').value});
+    if(!r.ok)throw 0;
+    h.length=0;draw();$('n').blur();
+  }catch(e){alert('Could not set the fox. Check the name and the cable.')}
+};
+draw();tick();
+</script>
+</body>
+</html>

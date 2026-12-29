@@ -16,11 +16,15 @@ struct FoxEstimate {
 /// walk gives an honestly large circle.
 ///
 /// The constants are typical indoor figures (rules of thumb), not
-/// measurements of this room: 6 dB of scatter from walls and reflections, n
-/// from 2 to 4, and about -40 dBm at 1 m, give or take 10 dB.
+/// measurements of this room: n from 2 to 4, and about -40 dBm at 1 m, give or
+/// take 10 dB. The scatter from walls and reflections is judged from the
+/// readings, between 4 and 14 dB, so a messy room gives a larger circle.
 enum FoxLocator {
     private static let block: Float = 0.5
-    private static let scatter = 6.0
+    private static let scatters = [4.0, 6.0, 8.0, 11.0, 14.0]
+    /// Reflections stay alike over about 1 m, so each block carries less
+    /// than one block's worth of news. Set from the simulation in test/.
+    private static let news = 0.4
     private static let reference = (mean: -40.0, spread: 10.0)
     private static let exponents = [2.0, 2.5, 3.0, 3.5, 4.0]
     private static let reach: Float = 8
@@ -53,7 +57,6 @@ enum FoxLocator {
         hi += SIMD3(reach, 1.5, reach)
         let step = max(0.5, max(hi.x - lo.x, hi.z - lo.z) / 48)
 
-        let precision = 1 / (scatter * scatter)
         let prior = 1 / (reference.spread * reference.spread)
         let count = Double(data.count)
         var places: [SIMD3<Float>] = [], scores: [Double] = []
@@ -65,7 +68,8 @@ enum FoxLocator {
                     for (i, p) in data.enumerated() {
                         logs[i] = 10 * log10(Double(max(simd_distance(SIMD3(p.x, p.y, p.z), s), 0.3)))
                     }
-                    var total = 0.0
+                    var best = -Double.infinity
+                    var terms: [Double] = []
                     for n in exponents {
                         var sum = 0.0, squares = 0.0
                         for (i, p) in data.enumerated() {
@@ -73,15 +77,23 @@ enum FoxLocator {
                             sum += r
                             squares += r * r
                         }
-                        /* The unknown power is integrated out. */
-                        let fit = squares * precision - (sum * precision) * (sum * precision) / (count * precision + prior)
-                        total += exp(-0.5 * (fit - count))
+                        for scatter in scatters {
+                            /* The unknown power is integrated out. */
+                            let precision = news / (scatter * scatter)
+                            let spread = count * precision + prior
+                            let fit = squares * precision - (sum * precision) * (sum * precision) / spread
+                            let score = -0.5 * fit - news * count * log(scatter) - 0.5 * log(spread)
+                            terms.append(score)
+                            best = max(best, score)
+                        }
                     }
                     places.append(s)
-                    scores.append(total)
+                    scores.append(best + log(terms.reduce(0) { $0 + exp($1 - best) }))
                 }
             }
         }
+        let top = scores.max() ?? 0
+        scores = scores.map { exp($0 - top) }
         let all = scores.reduce(0, +)
         guard all > 0, all.isFinite else { return nil }
         var center = SIMD3<Double>()

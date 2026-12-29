@@ -87,6 +87,12 @@ physics.
 
 LiDAR gives the distance to each surface, so the heat is painted in the right
 place. It does not measure the signal, and it fades out beyond about 5 m.
+The blue circle shows where the transmitter probably is, and shrinks as you
+cover more of the room. It is worked out from signal strength alone, and
+appears once its radius is 4 m or less. It is sized to hold the transmitter
+about 80% of the time. That has been checked in simulation only
+(`app/test/locate.swift`), not against a real room.
+
 Export saves the measured cubes, not the estimate, as CSV.
 
 The color scale only widens during a scan, so a color keeps about the same

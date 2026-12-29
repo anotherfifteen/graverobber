@@ -97,8 +97,7 @@ about 80% of the time. That has been checked in simulation
 Export saves the measured cubes, not the estimate, as CSV.
 
 The color scale only widens during a scan, so a color keeps about the same
-meaning. Clear resets it. The app also keeps a log of every reading of the
-current run (`graverobber-trail.csv`) on the phone, for finding faults.
+meaning. Clear resets it. 
 
 Test the logic on a Mac, from `app/`:
 
@@ -121,6 +120,29 @@ A new reading has a new `seq`. Readings are averaged as power over 100 ms.
 
 `POST /fox` with the network name as the body chooses the fox. It is saved on
 the board.
+
+## Measuring accuracy
+
+Hold the phone against the router and choose **I'm at the router** in the menu.
+The app says how far off the circle was and saves the position with the scan, so
+the locator can be tuned on real data. The phone keeps its latest 30 scans.
+
+## Recognizing signals
+
+`signals/graverobber_signals.py` works with a board running
+[ESP-SDR](https://github.com/ESPARGOS/esp-sdr) in place of the graverobber
+firmware. It tells Wi-Fi, Bluetooth and microwave ovens apart by width, time on
+air and drift. It saves spectrograms only, never the raw samples.
+
+```sh
+python3 -m venv venv && venv/bin/pip install numpy pyserial
+venv/bin/python graverobber_signals.py selftest
+venv/bin/python graverobber_signals.py record /dev/cu.usbmodemXXXX bluetooth
+venv/bin/python graverobber_signals.py check
+```
+
+This is a plain rule, and it has been tested on made-up signals only. It is the
+score that a neural network on the board has to beat.
 
 ## Before any release
 

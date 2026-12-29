@@ -85,6 +85,18 @@ final class HuntModel: NSObject, ObservableObject {
         refresh()
     }
 
+    /// Call with the phone held against the router. Records its true position
+    /// and says how far off the circle was.
+    func markRouter() -> String {
+        guard tracking == nil else { return "The phone is not tracking its position right now. Try again in a moment." }
+        let here = SIMD3(camera.columns.3.x, camera.columns.3.y, camera.columns.3.z)
+        trail.markRouter(time: session.currentFrame?.timestamp ?? CACurrentMediaTime(), place: here, estimate: estimate)
+        guard let e = estimate else { return "Position saved. There was no circle yet to compare it with." }
+        let off = simd_distance(e.center, here), across = simd_length(SIMD2(e.center.x - here.x, e.center.z - here.z))
+        return String(format: "The dot was %.1f m off (%.1f m sideways). The router was %@ the circle.",
+                      off, across, off <= e.radius ? "inside" : "outside")
+    }
+
     func exportCSV() -> URL? {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")

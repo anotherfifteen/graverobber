@@ -12,6 +12,7 @@ struct HuntView: View {
     @Environment(\.scenePhase) private var phase
     @State private var confirmClear = false
     @State private var export: ExportFile?
+    @State private var markResult: String?
     @AppStorage("showHeat") private var showHeat = true
     @AppStorage("showScale") private var showScale = false
 
@@ -47,6 +48,11 @@ struct HuntView: View {
         } message: {
             Text("This removes every reading from this scan.")
         }
+        .alert("Router position", isPresented: .init(get: { markResult != nil }, set: { if !$0 { markResult = nil } })) {
+            Button("OK") {}
+        } message: {
+            Text(markResult ?? "")
+        }
         .sheet(item: $export) { ShareSheet(url: $0.url) }
     }
 
@@ -54,6 +60,8 @@ struct HuntView: View {
         Menu {
             Toggle("Heat view", systemImage: "flame", isOn: $showHeat)
             Toggle("Color scale", systemImage: "paintpalette", isOn: $showScale)
+            Divider()
+            Button("I'm at the router", systemImage: "mappin.and.ellipse") { markResult = model.markRouter() }
             Divider()
             Button(model.recording ? "Pause" : "Resume", systemImage: model.recording ? "pause" : "play") {
                 model.recording.toggle()

@@ -5,7 +5,7 @@ import AppKit
 import SwiftUI
 
 let states: [FindState] = [
-    FindState(stage: .found(meters: 4.2, degrees: 52, radius: 1.8), dbm: -61),
+    FindState(stage: .found(meters: 4.2, degrees: 52, radius: 1.8, rise: -2.6), dbm: -61),
     FindState(stage: .found(meters: 2.9, degrees: 6, radius: 1.4), dbm: -48),
     FindState(stage: .nearby(radius: 1.4), dbm: -39),
     FindState(stage: .searching, dbm: -66),

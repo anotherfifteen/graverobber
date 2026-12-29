@@ -6,7 +6,8 @@ struct FindState: Equatable {
     enum Stage: Equatable {
         case problem(title: String, detail: String)
         case searching
-        case found(meters: Double, degrees: Double, radius: Double)
+        /// rise: how far above the phone it is, in meters.
+        case found(meters: Double, degrees: Double, radius: Double, rise: Double = 0)
         case nearby(radius: Double)
     }
 
@@ -16,7 +17,7 @@ struct FindState: Equatable {
 
     /// Close enough to straight ahead, given how large the circle is.
     var onTarget: Bool {
-        guard case let .found(meters, degrees, radius) = stage else { return false }
+        guard case let .found(meters, degrees, radius, _) = stage else { return false }
         let slack = max(15, atan2(radius, meters) * 180 / .pi * 0.6)
         return abs(remainder(degrees, 360)) < min(slack, 35)
     }
@@ -60,7 +61,7 @@ struct FindPanel: View {
         switch state.stage {
         case .problem(let title, _): return title
         case .searching: return state.paused ? "Paused" : "Walk around"
-        case .found(let meters, _, _): return "\(max(1, Int(meters.rounded()))) m"
+        case .found(let meters, _, _, _): return "\(max(1, Int(meters.rounded()))) m"
         case .nearby: return "Nearby"
         }
     }
@@ -70,10 +71,12 @@ struct FindPanel: View {
         case .problem(_, let detail): return detail
         case .searching:
             return state.paused ? "Resume to keep mapping." : "Cover more of the room to find your router."
-        case .found(_, let degrees, _):
-            if state.onTarget { return "ahead" }
+        case .found(_, let degrees, _, let rise):
+            /* About a floor's height, or it is not worth mentioning. */
+            let level = rise < -1.8 ? ", below you" : rise > 1.8 ? ", above you" : ""
+            if state.onTarget { return "ahead" + level }
             let d = remainder(degrees, 360)
-            return abs(d) > 135 ? "behind you" : d > 0 ? "to your right" : "to your left"
+            return (abs(d) > 135 ? "behind you" : d > 0 ? "to your right" : "to your left") + level
         case .nearby(let radius):
             return "Look around you, within about \(max(1, Int(radius.rounded(.up)))) m."
         }
@@ -87,7 +90,7 @@ struct FindPanel: View {
                 Image(systemName: "exclamationmark").font(.system(size: 30, weight: .bold))
             case .searching:
                 Image(systemName: state.paused ? "pause.fill" : "figure.walk").font(.system(size: 30, weight: .semibold))
-            case .found(_, let degrees, _):
+            case .found(_, let degrees, _, _):
                 Image(systemName: "arrow.up").font(.system(size: 38, weight: .bold))
                     .foregroundStyle(state.onTarget ? .black : .white)
                     .rotationEffect(.degrees(degrees))

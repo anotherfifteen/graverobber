@@ -134,7 +134,7 @@ final class HuntModel: NSObject, ObservableObject {
             if meters < inside {
                 next.stage = .nearby(radius: radius)
             } else {
-                next.stage = .found(meters: meters, degrees: heading(to), radius: radius)
+                next.stage = .found(meters: meters, degrees: heading(to), radius: radius, rise: Double(to.y))
             }
         }
         if next != state { state = next }

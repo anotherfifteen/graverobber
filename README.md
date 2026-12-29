@@ -90,8 +90,9 @@ place. It does not measure the signal, and it fades out beyond about 5 m.
 The green circle shows where the transmitter probably is, and shrinks as you
 cover more of the room. It is worked out from signal strength alone, and
 appears once its radius is 4 m or less. It is sized to hold the transmitter
-about 80% of the time. That has been checked in simulation only
-(`app/test/locate.swift`), not against a real room.
+about 80% of the time. That has been checked in simulation
+(`app/test/locate.swift`). In one real scan of two floors, its center was about
+0.8 m from the strongest reading; the true position was not measured.
 
 Export saves the measured cubes, not the estimate, as CSV.
 

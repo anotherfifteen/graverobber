@@ -11,8 +11,8 @@ in this repository.
 
 | Stage | What it proves | State |
 | --- | --- | --- |
-| 1. USB link | The phone reads live signal strength over a USB-C cable | Firmware builds. Not yet run on a board or a phone |
-| 2. AR app | Readings are placed at the phone's position in the room | Not started |
+| 1. USB link | The phone reads live signal strength over a USB-C cable | Works. Readings checked on a Mac, about 9 a second; the page loads on an iPhone with its Wi-Fi and Bluetooth off |
+| 2. AR app | Readings are placed at the phone's position in the room | App builds. Not yet run on a phone |
 | 3. Better antenna | Direction, not just strength | Later |
 
 ## Why a cable
@@ -61,6 +61,31 @@ RST and release BOOT.
 | No page | Wrong port, charge-only cable, or iOS did not accept the adapter. Look for "Ethernet" in Settings |
 | "Searching for the fox" for more than 10 s | The network is 5 GHz only, hidden, or out of range |
 | "Nothing heard for a moment" now and then | Normal. An idle access point sends only about 10 beacons a second |
+
+## AR app
+
+Needs Xcode, an iPhone on iOS 18 or later, and an Apple Account (a free one
+works, but the app must be reinstalled every 7 days).
+
+1. Open `app/graverobber.xcodeproj`.
+2. Under Signing & Capabilities, choose your team. If Xcode says the bundle
+   identifier is taken, change it to one of your own.
+3. Connect the iPhone and press Run.
+4. Swap the cable to the board and open the app from the Home Screen.
+
+Hold the board against the phone and walk slowly. The room is divided into
+25 cm cubes, about two wavelengths. Each marker shows the median reading in its
+cube, and the white box marks the strongest one. That is the strongest place
+you have *been*, not the position of the transmitter.
+
+LiDAR, where the phone has it, scans the room so that markers behind walls are
+hidden. It does not measure the signal. Export saves the map as CSV.
+
+Test the logic on a Mac, from `app/`:
+
+```sh
+swiftc -o /tmp/grtest test/main.swift graverobber/SignalCore.swift && /tmp/grtest
+```
 
 ## Interface
 

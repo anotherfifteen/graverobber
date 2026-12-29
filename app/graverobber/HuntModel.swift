@@ -1,5 +1,4 @@
 import ARKit
-import RealityKit
 import SwiftUI
 
 @MainActor
@@ -13,22 +12,17 @@ final class HuntModel: NSObject, ObservableObject {
     @Published var strongestDistance: Float?
 
     let link = BoardLink()
-    private(set) weak var view: ARView?
+    let session = ARSession()
+    private(set) var peak: SIMD3<Float>?
     private var map = SignalMap()
     private var poses = PoseHistory()
     private var filter = OutlierFilter()
     private var tracking = "Starting the camera"
     private var linkStatus: String? = "Connecting to the board"
 
-    private let root = AnchorEntity(world: .zero)
-    private var balls: [Cell: ModelEntity] = [:]
-    private let ballMesh = MeshResource.generateSphere(radius: 0.035)
-    private lazy var beacon: ModelEntity = {
-        let e = ModelEntity(mesh: .generateBox(size: 0.16, cornerRadius: 0.02),
-                            materials: [UnlitMaterial(color: .white.withAlphaComponent(0.35))])
-        e.isEnabled = false
-        return e
-    }()
+    private var mapChanged = false
+    private var lastHandover: TimeInterval = 0
+    private var started = false
     private var lastUpkeep: TimeInterval = 0
 
     override init() {
@@ -37,39 +31,42 @@ final class HuntModel: NSObject, ObservableObject {
         link.onReading = { [weak self] in self?.add($0, at: $1) }
     }
 
-    func attach(_ view: ARView) {
-        self.view = view
-        view.session.delegate = self
-        view.scene.addAnchor(root)
-        root.addChild(beacon)
-        run(reset: false)
+    func start() {
+        guard !started else { return }
+        started = true
+        guard ARWorldTrackingConfiguration.isSupported else {
+            fail("This device does not support AR")
+            return
+        }
+        session.delegate = self
+        let c = ARWorldTrackingConfiguration()
+        c.worldAlignment = .gravity
+        /* LiDAR distances put the heat on real surfaces. */
+        for depth in [ARConfiguration.FrameSemantics.smoothedSceneDepth, .sceneDepth]
+        where ARWorldTrackingConfiguration.supportsFrameSemantics(depth) {
+            c.frameSemantics = depth
+            break
+        }
+        session.run(c)
         link.start()
     }
 
-    func run(reset: Bool) {
-        guard let view else { return }
-        guard ARWorldTrackingConfiguration.isSupported else {
-            tracking = "This device does not support AR"
-            refreshStatus()
-            return
-        }
-        let c = ARWorldTrackingConfiguration()
-        c.worldAlignment = .gravity
-        c.planeDetection = [.horizontal, .vertical]
-        if ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) {
-            /* LiDAR room mesh: hides markers that are behind walls. */
-            c.sceneReconstruction = .mesh
-            view.environment.sceneUnderstanding.options.insert(.occlusion)
-        }
-        view.session.run(c, options: reset ? [.resetTracking, .removeExistingAnchors, .resetSceneReconstruction] : [])
+    /// The readings for the heat view, if they changed. At most three times
+    /// a second, because rebuilding the field is the heaviest step.
+    func takePoints() -> [SIMD4<Float>]? {
+        let now = CACurrentMediaTime()
+        guard mapChanged, now - lastHandover > 0.33 else { return nil }
+        mapChanged = false
+        lastHandover = now
+        return map.points
     }
 
     func clear() {
         map.clear()
         filter = OutlierFilter()
-        balls.values.forEach { $0.removeFromParent() }
-        balls.removeAll()
-        beacon.isEnabled = false
+        mapChanged = true
+        lastHandover = 0
+        peak = nil
         cellCount = 0
         strongest = nil
         strongestDistance = nil
@@ -120,32 +117,15 @@ final class HuntModel: NSObject, ObservableObject {
         dbm = level
         guard filter.accept(level), recording, tracking.isEmpty,
               let p = poses.position(at: time) else { return }
-        let cell = map.add(level, at: p)
+        _ = map.add(level, at: p)
+        mapChanged = true
         cellCount = map.cells.count
-
         let newRange = map.range
-        if newRange != range {
-            range = newRange
-            for c in balls.keys { paint(c) }
-        }
-        if balls[cell] == nil {
-            let ball = ModelEntity(mesh: ballMesh)
-            ball.position = SignalMap.center(of: cell)
-            root.addChild(ball)
-            balls[cell] = ball
-        }
-        paint(cell)
-
+        if newRange != range { range = newRange }
         if let best = map.strongest {
             strongest = best.dbm
-            beacon.position = SignalMap.center(of: best.cell)
-            beacon.isEnabled = true
+            peak = SignalMap.center(of: best.cell)
         }
-    }
-
-    private func paint(_ cell: Cell) {
-        guard let level = map.level(cell), let ball = balls[cell] else { return }
-        ball.model?.materials = [Palette.material(level, in: range)]
     }
 
     fileprivate func frame(_ position: SIMD3<Float>, _ time: TimeInterval, _ state: ARCamera.TrackingState) {
@@ -166,14 +146,10 @@ final class HuntModel: NSObject, ObservableObject {
         guard time - lastUpkeep > 0.2 else { return }
         lastUpkeep = time
         refreshStatus()
-        /* Markers right at the lens would block the view. */
-        for (cell, ball) in balls {
-            ball.isEnabled = simd_distance(SignalMap.center(of: cell), position) > 0.4
-        }
-        if beacon.isEnabled { strongestDistance = simd_distance(beacon.position, position) }
+        if let peak { strongestDistance = simd_distance(peak, position) }
     }
 
-    fileprivate func fail(_ message: String) {
+    func fail(_ message: String) {
         tracking = message
         poses.clear()
         refreshStatus()
@@ -181,7 +157,7 @@ final class HuntModel: NSObject, ObservableObject {
 }
 
 extension HuntModel: ARSessionDelegate {
-    /* ARView calls its session delegate on the main queue. */
+    /* With no delegate queue set, ARSession calls this on the main queue. */
     nonisolated func session(_ session: ARSession, didUpdate frame: ARFrame) {
         let m = frame.camera.transform.columns.3
         let p = SIMD3<Float>(m.x, m.y, m.z), t = frame.timestamp, s = frame.camera.trackingState
@@ -192,35 +168,5 @@ extension HuntModel: ARSessionDelegate {
         let denied = (error as? ARError)?.code == .cameraUnauthorized
         let text = denied ? "Allow the camera for graverobber in Settings" : error.localizedDescription
         MainActor.assumeIsolated { self.fail(text) }
-    }
-}
-
-/// Dark purple (weak) through orange to pale yellow (strong). Brightness
-/// rises steadily, so it also reads correctly with color blindness.
-enum Palette {
-    private static let stops: [SIMD3<Double>] = [
-        [0.23, 0.10, 0.42], [0.55, 0.16, 0.50], [0.87, 0.28, 0.41],
-        [0.98, 0.55, 0.25], [0.99, 0.93, 0.60]
-    ]
-    private static var cache: [Int: UnlitMaterial] = [:]
-
-    static func rgb(_ f: Double) -> SIMD3<Double> {
-        let x = min(max(f, 0), 1) * Double(stops.count - 1)
-        let i = min(Int(x), stops.count - 2)
-        return stops[i] + (stops[i + 1] - stops[i]) * (x - Double(i))
-    }
-
-    static var gradient: [Color] {
-        stops.map { Color(red: $0.x, green: $0.y, blue: $0.z) }
-    }
-
-    @MainActor static func material(_ dbm: Double, in r: ClosedRange<Double>) -> UnlitMaterial {
-        let f = (dbm - r.lowerBound) / (r.upperBound - r.lowerBound)
-        let step = Int((min(max(f, 0), 1) * 31).rounded())
-        if let m = cache[step] { return m }
-        let c = rgb(Double(step) / 31)
-        let m = UnlitMaterial(color: UIColor(red: c.x, green: c.y, blue: c.z, alpha: 1))
-        cache[step] = m
-        return m
     }
 }

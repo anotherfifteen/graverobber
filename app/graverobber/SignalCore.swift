@@ -126,6 +126,11 @@ struct SignalMap {
         return bottom ... top
     }
 
+    /// Center and level of every cube, for the heat view.
+    var points: [SIMD4<Float>] {
+        cells.map { SIMD4(Self.center(of: $0.key), Float(median($0.value))) }
+    }
+
     var csv: String {
         var out = "x_m,y_m,z_m,median_dbm,readings\n"
         for (c, v) in cells.sorted(by: { ($0.key.x, $0.key.y, $0.key.z) < ($1.key.x, $1.key.y, $1.key.z) }) {

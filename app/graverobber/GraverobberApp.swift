@@ -1,9 +1,8 @@
-import RealityKit
 import SwiftUI
 
 @main
 struct GraverobberApp: App {
-    var body: some SwiftUI.Scene {
+    var body: some Scene {
         WindowGroup { HuntView() }
     }
 }
@@ -16,7 +15,7 @@ struct HuntView: View {
 
     var body: some View {
         ZStack {
-            ARContainer(model: model).ignoresSafeArea()
+            HeatView(model: model).ignoresSafeArea()
             VStack {
                 readout
                 Spacer()
@@ -36,6 +35,10 @@ struct HuntView: View {
         .sheet(item: $export) { ShareSheet(url: $0.url) }
     }
 
+    private static let legend = Palette.stops.map {
+        Color(red: Double($0.x), green: Double($0.y), blue: Double($0.z))
+    }
+
     private var readout: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -52,7 +55,7 @@ struct HuntView: View {
                 }
             }
             Text(model.status).font(.subheadline)
-            LinearGradient(colors: Palette.gradient, startPoint: .leading, endPoint: .trailing)
+            LinearGradient(colors: Self.legend, startPoint: .leading, endPoint: .trailing)
                 .frame(height: 8).clipShape(Capsule())
             HStack {
                 Text("\(model.range.lowerBound, specifier: "%.0f") weak")
@@ -62,7 +65,7 @@ struct HuntView: View {
             .font(.caption).foregroundStyle(.secondary).monospacedDigit()
         }
         .padding()
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+        .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 18))
     }
 
     private var controls: some View {
@@ -75,20 +78,8 @@ struct HuntView: View {
         }
         .buttonStyle(.bordered).controlSize(.large)
         .padding(10)
-        .background(.regularMaterial, in: Capsule())
+        .background(.black.opacity(0.55), in: Capsule())
     }
-}
-
-struct ARContainer: UIViewRepresentable {
-    let model: HuntModel
-
-    func makeUIView(context: Context) -> ARView {
-        let v = ARView(frame: .zero, cameraMode: .ar, automaticallyConfigureSession: false)
-        model.attach(v)
-        return v
-    }
-
-    func updateUIView(_ view: ARView, context: Context) {}
 }
 
 struct ExportFile: Identifiable {

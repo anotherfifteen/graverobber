@@ -3,7 +3,7 @@ import SwiftUI
 
 @main
 struct GraverobberApp: App {
-    var body: some Scene {
+    var body: some SwiftUI.Scene {
         WindowGroup { HuntView() }
     }
 }

@@ -1,7 +1,7 @@
 # Antenna array plan
 
 Status: planned, nothing built. It builds on Appendix B of the *ESP32-S3 Fox
-Hunting Report*.
+Hunting Report* in [foxhunt-edu](https://github.com/anotherfifteen/foxhunt-edu).
 
 Four antennas share one receiver through a switch. The phase difference between
 them gives the direction of the signal, which strength alone cannot.

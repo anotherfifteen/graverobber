@@ -6,8 +6,9 @@ See radio signals through an iPhone. An ESP32-S3 measures the strength of a
 2.4 GHz transmitter, and the phone will paint those readings onto the room as
 a 3D heatmap in AR.
 
-It follows on from the receiver described in the *ESP32-S3 Fox Hunting Report*
-in this repository.
+It follows on from the receiver described in the *ESP32-S3 Fox Hunting Report* in
+[foxhunt-edu](https://github.com/anotherfifteen/foxhunt-edu). The write-up of the
+app is in [graverobber App Report.pdf](graverobber%20App%20Report.pdf).
 
 ## Status
 
@@ -191,3 +192,9 @@ idf.py build
 cd test
 cc -Wall -Werror -I../main test_window.c ../main/graverobber_window.c -lm -o test_window && ./test_window
 ```
+
+## License
+
+[MIT](LICENSE). Use it for anything, including products you sell, as long as you
+keep the copyright notice. The ready-made firmware file also contains
+[third-party software](third-party/README.md).

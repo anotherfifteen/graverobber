@@ -12,7 +12,7 @@ in this repository.
 | Stage | What it proves | State |
 | --- | --- | --- |
 | 1. USB link | The phone reads live signal strength over a USB-C cable | Works. Readings checked on a Mac, about 9 a second; the page loads on an iPhone with its Wi-Fi and Bluetooth off |
-| 2. AR app | Readings are placed at the phone's position in the room | App builds. Not yet run on a phone |
+| 2. AR app | Readings are placed at the phone's position in the room | App runs on an iPhone 16 Pro Max. The thermal view is tested in a simulated room only |
 | 3. Better antenna | Direction, not just strength | Later |
 
 ## Why a cable
@@ -73,18 +73,28 @@ works, but the app must be reinstalled every 7 days).
 3. Connect the iPhone and press Run.
 4. Swap the cable to the board and open the app from the Home Screen.
 
-Hold the board against the phone and walk slowly. The room is divided into
-25 cm cubes, about two wavelengths. Each marker shows the median reading in its
-cube, and the white box marks the strongest one. That is the strongest place
-you have *been*, not the position of the transmitter.
+Hold the board against the phone and walk slowly. The camera view turns dark,
+and heat spreads over the walls and furniture near the places you have been:
+purple is weak, pale yellow is strong. The ring marks the strongest place you
+have *been*, not the position of the transmitter.
 
-LiDAR, where the phone has it, scans the room so that markers behind walls are
-hidden. It does not measure the signal. Export saves the map as CSV.
+**The heat is an estimate.** Signal strength is only measured where the phone
+is. The app takes the median in each 25 cm cube, about two wavelengths, and
+fills the space between with an average weighted toward the nearest readings.
+Heat fades out from 1.5 to 3.5 m from the nearest reading, so dark areas mean
+"not measured", not "no signal". Those distances are display choices, not
+physics.
+
+LiDAR gives the distance to each surface, so the heat is painted in the right
+place. It does not measure the signal, and it fades out beyond about 5 m.
+Export saves the measured cubes, not the estimate, as CSV.
 
 Test the logic on a Mac, from `app/`:
 
 ```sh
 swiftc -o /tmp/grtest test/main.swift graverobber/SignalCore.swift && /tmp/grtest
+mkdir -p /tmp/gr && cp test/heat.swift /tmp/gr/main.swift
+swiftc -O -o /tmp/gr/heat /tmp/gr/main.swift graverobber/HeatPipeline.swift && /tmp/gr/heat /tmp/gr/heat.png
 ```
 
 ## Interface

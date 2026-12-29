@@ -1,5 +1,7 @@
 # graverobber
 
+<img src="app/graverobber/Assets.xcassets/AppIcon.appiconset/graverobber-icon.png" width="128" alt="graverobber icon: a dithered skull beside a red crosshair">
+
 See radio signals through an iPhone. An ESP32-S3 measures the strength of a
 2.4 GHz transmitter, and the phone will paint those readings onto the room as
 a 3D heatmap in AR.
@@ -12,8 +14,8 @@ in this repository.
 | Stage | What it proves | State |
 | --- | --- | --- |
 | 1. USB link | The phone reads live signal strength over a USB-C cable | Works. Readings checked on a Mac, about 9 a second; the page loads on an iPhone with its Wi-Fi and Bluetooth off |
-| 2. AR app | Readings are placed at the phone's position in the room | App runs on an iPhone 16 Pro Max. The thermal view is tested in a simulated room only |
-| 3. Better antenna | Direction, not just strength | Later |
+| 2. AR app | Readings are placed at the phone's position in the room | Works on an iPhone 16 Pro Max. About 1.9 m off in the one scan checked |
+| 3. Antenna array | Direction, not just strength | [Planned](ARRAY.md) |
 
 ## Why a cable
 
@@ -91,8 +93,8 @@ The green circle shows where the transmitter probably is, and shrinks as you
 cover more of the room. It is worked out from signal strength alone, and
 appears once its radius is 4 m or less. It is sized to hold the transmitter
 about 80% of the time. That has been checked in simulation
-(`app/test/locate.swift`). In one real scan of two floors, its center was about
-0.8 m from the strongest reading; the true position was not measured.
+(`app/test/locate.swift`). Against a real router it was
+1.9 m off in the one scan checked so far.
 
 Export saves the measured cubes, not the estimate, as CSV.
 
@@ -128,7 +130,7 @@ The app says how far off the circle was and saves the position with the scan, so
 the locator can be tuned on real data. The phone keeps its latest 30 scans, and
 `app/test/replay.swift` replays them. Choose **Start over** for each new scan.
 
-First results, one house and one router: 1.6 to 1.9 m off after a full lap. A
+First result, one scan and one router: 1.9 m off, inside the circle. A
 fingertip on the antenna lowered the reading by about 15 to 20 dB while touching
 the router, so the receiver was not saturated there. The readings are still
 weaker at the router (-38 dBm) than 1.3 m away (-24 dBm at best), most likely

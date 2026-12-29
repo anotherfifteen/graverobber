@@ -44,9 +44,9 @@ struct HuntView: View {
             if now == .active { model.link.start() } else if now == .background { model.link.stop() }
         }
         .confirmationDialog("Start over?", isPresented: $confirmClear, titleVisibility: .visible) {
-            Button("Clear the map", role: .destructive) { model.clear() }
+            Button("Start a new scan", role: .destructive) { model.startOver() }
         } message: {
-            Text("This removes every reading from this scan.")
+            Text("This clears the map. The old scan stays saved on the phone.")
         }
         .alert("Router position", isPresented: .init(get: { markResult != nil }, set: { if !$0 { markResult = nil } })) {
             Button("OK") {}

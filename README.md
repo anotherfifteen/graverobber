@@ -125,7 +125,14 @@ the board.
 
 Hold the phone against the router and choose **I'm at the router** in the menu.
 The app says how far off the circle was and saves the position with the scan, so
-the locator can be tuned on real data. The phone keeps its latest 30 scans.
+the locator can be tuned on real data. The phone keeps its latest 30 scans, and
+`app/test/replay.swift` replays them. Choose **Start over** for each new scan.
+
+First results, one house and one router: 1.6 to 1.9 m off after a full lap. A
+fingertip on the antenna lowered the reading by about 15 to 20 dB while touching
+the router, so the receiver was not saturated there. The readings are still
+weaker at the router (-38 dBm) than 1.3 m away (-24 dBm at best), most likely
+because of the antenna's angle.
 
 ## Recognizing signals
 

@@ -23,6 +23,8 @@ final class TrailLog {
         _ = try? handle?.seekToEnd()
     }
 
+    deinit { try? handle?.close() }
+
     func add(time: TimeInterval, place: SIMD3<Float>?, reading r: Reading, accepted: Bool, status: String) {
         let t0 = start ?? time
         start = t0

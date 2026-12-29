@@ -16,7 +16,7 @@ final class HuntModel: NSObject, ObservableObject {
     private var map = SignalMap()
     private var poses = PoseHistory()
     private var filter = OutlierFilter()
-    private let trail = TrailLog()
+    private var trail = TrailLog()
     private typealias Notice = (title: String, detail: String)
     private var tracking: Notice? = ("Starting", "Getting the camera ready.")
     private var linkProblem: Notice? = ("Connecting", "Looking for the board.")
@@ -48,6 +48,11 @@ final class HuntModel: NSObject, ObservableObject {
             return
         }
         session.delegate = self
+        session.run(Self.configuration())
+        link.start()
+    }
+
+    private static func configuration() -> ARWorldTrackingConfiguration {
         let c = ARWorldTrackingConfiguration()
         c.worldAlignment = .gravity
         /* LiDAR distances put the heat on real surfaces. */
@@ -56,8 +61,7 @@ final class HuntModel: NSObject, ObservableObject {
             c.frameSemantics = depth
             break
         }
-        session.run(c)
-        link.start()
+        return c
     }
 
     /// The readings for the heat view, if they changed. At most three times
@@ -70,7 +74,18 @@ final class HuntModel: NSObject, ObservableObject {
         return map.points
     }
 
-    func clear() {
+    /// Starts a new scan, with a new origin and its own log.
+    func startOver() {
+        if ARWorldTrackingConfiguration.isSupported {
+            session.run(Self.configuration(), options: [.resetTracking, .removeExistingAnchors])
+        }
+        poses.clear()
+        trail.flush()
+        trail = TrailLog()
+        clear()
+    }
+
+    private func clear() {
         map.clear()
         filter = OutlierFilter()
         mapChanged = true
@@ -189,7 +204,7 @@ final class HuntModel: NSObject, ObservableObject {
             case .initializing: tracking = ("Starting", "Move the phone slowly.")
             case .excessiveMotion: tracking = ("Slow down", "The phone is moving too fast.")
             case .insufficientFeatures: tracking = ("Hard to see", "Try more light, or point at something with detail.")
-            case .relocalizing: tracking = ("One moment", "Finding its place again.")
+            case .relocalizing: tracking = ("Lost its place", "Point at somewhere you have scanned, or choose Start over.")
             @unknown default: tracking = ("Tracking limited", "Move the phone slowly.")
             }
         }
@@ -231,6 +246,15 @@ extension HuntModel: ARSessionDelegate {
     nonisolated func session(_ session: ARSession, didUpdate frame: ARFrame) {
         let p = frame.camera.transform, t = frame.timestamp, s = frame.camera.trackingState
         MainActor.assumeIsolated { self.frame(p, t, s) }
+    }
+
+    /// After the app was in the background, wait until ARKit recognizes the
+    /// room. Otherwise it would start from a new origin, and new readings
+    /// would land in the wrong place among the old ones.
+    nonisolated func sessionShouldAttemptRelocalization(_ session: ARSession) -> Bool { true }
+
+    nonisolated func sessionWasInterrupted(_ session: ARSession) {
+        MainActor.assumeIsolated { self.fail("Paused", "The camera stopped. Come back to the app to go on.") }
     }
 
     nonisolated func session(_ session: ARSession, didFailWithError error: Error) {
